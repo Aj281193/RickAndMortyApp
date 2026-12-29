@@ -45,8 +45,10 @@ struct CharactersView: View {
                     .padding(.bottom, 16)
                 }
             } else {
-                CharactersListView()
-                    .searchable(text: $searchText, prompt: "Search characters by name")
+                charactersListView
+                    .if(!viewModel.uiModelResult.isEmpty || !searchText.isEmpty) { view in
+                            view.searchable(text: $searchText, prompt: "Search characters by name")
+                        }
                     .navigationTitle("Characters")
                     .navigationDestination(for: UIModel.self) { selectedItem in
                         CharactersDetailView(characterDetails: selectedItem)
@@ -76,35 +78,66 @@ struct CharactersView: View {
         }
     }
     
-    private func CharactersListView() -> some View {
+    private var charactersListView: some View {
         List {
-            Section {
-                ForEach(viewModel.uiModelResult, id: \.id) { item in
-                    CharacterRow(item: item)
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color(.secondarySystemBackground))
-                                .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 2)
-                        )
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .onAppear {
-                            Task { try? await viewModel.loadNextPageIfNeeded() }
-                        }
-                }
-            } header: {
+            ForEach(viewModel.uiModelResult) { item in
+                CharacterRow(item: item)
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color(.secondarySystemBackground))
+                            .shadow(color: .black.opacity(0.08), radius: 6, x: 0, y: 2)
+                    )
+                    .cleanCardRow()
+            }
+
+            // Bottom pagination trigger (invisible or compact)
+            if viewModel.hasMorePages && !viewModel.uiModelResult.isEmpty {
                 Color.clear
-                    .frame(height: 8)
-                    .listRowInsets(EdgeInsets())
+                    .frame(height: 20)
+                    .cleanCardRow()
+                    .task {
+                        guard !viewModel.isLoadingPagePublic else { return }
+                        try? await viewModel.loadNextPage()
+                    }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .contentMargins(.top, 8, for: .scrollContent)
         .background(Color.secondary.opacity(0.15))
+        .overlay {
+            if viewModel.isLoadingPagePublic {
+                ProgressView()
+                    .controlSize(.large)
+                    .padding(20)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
     }
+
+    
 }
 #Preview {
     CharactersView()
+}
+
+private extension View {
+    func cleanCardRow() -> some View {
+        self
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func `if`<Content: View>(_ condition: Bool, transform: (Self) -> Content) -> some View {
+        if condition {
+            transform(self)
+        } else {
+            self
+        }
+    }
 }
