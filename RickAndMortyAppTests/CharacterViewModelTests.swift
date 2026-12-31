@@ -193,5 +193,60 @@ struct CharacterViewModelTests {
             #expect(vm.uiModelResult.map(\.id) == [1])
         }
     }
-}
 
+    // MARK: - Search pagination accumulates across pages
+    @Test
+    func search_pagination_accumulates_results() async throws {
+        // Page provider returns two pages for a search; nil token -> page 1, token "n2" -> page 2
+        let repo = MockCharacterRepository(behavior: .pageProvider({ token in
+            if token == nil { return StubPage(nextToken: "n2", items: [.make(id: 101, name: "Morty"), .make(id: 102, name: "Morty")]) }
+            if token == "n2" { return StubPage(nextToken: nil, items: [.make(id: 103, name: "Morty"), .make(id: 104, name: "Morty")]) }
+            return nil
+        }))
+        let vm = CharacterViewModel(repo)
+
+        // Perform a search; debounce-aware tests already sleep elsewhere, replicate here
+        try await vm.search(by: " morty ")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+
+        // First page loaded with query trimmed
+        #expect(vm.originalQuery == "morty".capitalized || vm.originalQuery == "morty" || vm.originalQuery == "Morty")
+        #expect(vm.uiModelResult.map(\.id) == [101, 102])
+        #expect(vm.uiModelResult.count == 2)
+        #expect(repo.receivedRequests.count == 1)
+        #expect(repo.receivedRequests[0].pageToken == nil)
+        #expect(repo.receivedRequests[0].name == vm.originalQuery)
+
+        // Load next page and ensure items accumulate and query is preserved
+        try await vm.loadNextPage()
+
+        #expect(repo.receivedRequests.count == 2)
+        #expect(repo.receivedRequests[1].pageToken == "n2")
+        #expect(repo.receivedRequests[1].name == vm.originalQuery)
+        #expect(Set(vm.uiModelResult.map(\.id)) == Set([101, 102, 103, 104]))
+        #expect(vm.uiModelResult.count == 4)
+    }
+
+    // MARK: - Search pagination stops at end
+    @Test
+    func search_pagination_stops_when_no_more_pages() async throws {
+        // Only one page for the search query
+        let repo = MockCharacterRepository(behavior: .pageProvider({ token in
+            if token == nil { return StubPage(nextToken: nil, items: [.make(id: 201, name: "Summer")]) }
+            return nil
+        }))
+        let vm = CharacterViewModel(repo)
+
+        try await vm.search(by: "Summer")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+
+        #expect(vm.uiModelResult.map(\.id) == [201])
+        #expect(repo.receivedRequests.count == 1)
+
+        // Attempt to load more; no changes expected
+        let countBefore = vm.uiModelResult.count
+        try await vm.loadNextPage()
+        #expect(vm.uiModelResult.count == countBefore)
+        #expect(repo.receivedRequests.count == 1)
+    }
+}
