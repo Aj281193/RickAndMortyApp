@@ -80,7 +80,8 @@ struct CharactersView: View {
     
     private var charactersListView: some View {
         List {
-            ForEach(viewModel.uiModelResult) { item in
+            ForEach(viewModel.uiModelResult.indices, id: \.self) { index in
+                let item = viewModel.uiModelResult[index]
                 CharacterRow(item: item)
                     .padding(12)
                     .background(
@@ -89,16 +90,11 @@ struct CharactersView: View {
                             .shadow(color: .black.opacity(0.08), radius: 6, x: 0, y: 2)
                     )
                     .cleanCardRow()
-            }
-
-            // Bottom pagination trigger (invisible or compact)
-            if viewModel.hasMorePages && !viewModel.uiModelResult.isEmpty {
-                Color.clear
-                    .frame(height: 20)
-                    .cleanCardRow()
-                    .task {
-                        guard !viewModel.isLoadingPagePublic else { return }
-                        try? await viewModel.loadNextPage()
+                    .onAppear {
+                        let thresholdIndex = viewModel.uiModelResult.count - 5
+                        if index >= thresholdIndex && viewModel.hasMorePages && !viewModel.isLoadingPagePublic {
+                            Task { try? await viewModel.loadNextPage() }
+                        }
                     }
             }
         }
